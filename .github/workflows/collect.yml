@@ -22,14 +22,21 @@ jobs:
         run: |
           mkdir -p out
           if git fetch --depth 1 origin data 2>/dev/null; then git archive FETCH_HEAD | tar -x -C out; fi
-      - name: Collect
+      - name: Prepare publishing
+        run: |
+          cat > publish.sh <<'SH'
+          set -e
+          cd out; rm -rf .git; git init -q -b data; git config user.name "dks-winb-helper"; git config user.email "helper@users.noreply.github.com"
+          git add -A; git commit -qm "Data $(date -u +'%F %H:%M')"; git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data; rm -rf .git
+          SH
+      - name: Matches and tables
+        run: node collect.js quick && bash publish.sh
+        env: { TOKEN: '${{ github.token }}' }
+      - name: Seasons, squads, line-ups, photo links, or only a few photo links
         run: |
           H=$(date -u +%H); M=$(date -u +%M)
-          if [ "${{ inputs.full }}" = "true" ] || [ "${{ github.event_name }}" = "push" ] || [ ! -f out/squads.json ] || { [ $((10#$H % 3)) -eq 0 ] && [ $((10#$M)) -lt 20 ]; }; then node collect.js full; else node collect.js quick; fi
-      - name: Publish
-        run: |
-          cd out && git init -q -b data && git config user.name "dks-winb-helper" && git config user.email "helper@users.noreply.github.com"
-          git add -A && git commit -qm "Data $(date -u +'%F %H:%M')" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+          if [ "${{ inputs.full }}" = "true" ] || [ "${{ github.event_name }}" = "push" ] || [ ! -f out/squads.json ] || { [ $((10#$H % 3)) -eq 0 ] && [ $((10#$M)) -lt 20 ]; }; then node collect.js full && bash publish.sh; else node collect.js faces && bash publish.sh; fi
+        env: { TOKEN: '${{ github.token }}', FACE_MINUTES: '6' }
   awake:
     # GitHub stops schedules of quiet projects after 60 days; one small commit a month keeps this one going.
     if: github.event_name == 'schedule'

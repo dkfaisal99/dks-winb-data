@@ -1,5 +1,6 @@
 // Collects football data for the DKS WinB app and writes a few small files. Facts and links only: no photos or crests are copied.
 // node collect.js quick   matches of the days around today and the tables          (many times a day)
+// node collect.js faces   a few more photo links
 // node collect.js full    also seasons, squads, last line-ups and photo links      (a few times a day; does what is due)
 const fs=require('fs'),path=require('path'),zlib=require('zlib'),C=require('./parse.js'),OUT=process.env.OUT||'out',FULL=process.argv[2]==='full',DAY=864e5,now=Date.now();
 const ES='https://site.api.espn.com/apis/site/v2/sports/soccer/',own=C.LG.map(l=>l.k).filter(k=>k!=='mar.1');fs.mkdirSync(OUT,{recursive:true});
@@ -8,11 +9,22 @@ async function get(u,o={}){for(let t=0;t<3;t++){try{asked++;const r=await fetch(
 async function each(L,n,f){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<L.length){const k=i++;try{await f(L[k],k);}catch(e){failed++;}}}));}
 const old=f=>{try{return JSON.parse(fs.readFileSync(path.join(OUT,f),'utf8'));}catch(e){return null;}},put=(f,o)=>{const s=JSON.stringify(o);fs.writeFileSync(path.join(OUT,f),s);console.log(f.padEnd(14),(s.length/1e6).toFixed(2)+' MB,',(zlib.gzipSync(s).length/1e3).toFixed(0)+' KB to download');};
 const ymd=t=>new Date(t-5*36e5).toISOString().slice(0,10).replace(/-/g,''),ym=o=>{const d=new Date(now);d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+o);return d.toISOString().slice(0,7).replace('-','');};
+const count=(sq,fa)=>{const P=Object.values(sq.s).flatMap(([l,,L])=>L.map(p=>({...p,l}))),n=P.filter(p=>p.l==='eng.1'||p.hs||fa.w[p.i]||fa.s[p.i]).length;console.log('players',P.length,'| Wikimedia',Object.keys(fa.w).length,'| TheSportsDB',Object.keys(fa.s).length,'| with a photo link',Math.round(100*n/P.length)+'%');};
+/** TheSportsDB allows 30 questions a minute. A few on every run, whole teams first, and an end at the first refusal. */
+async function faces(sq,fa,IX,minutes){const end=Date.now()+minutes*6e4,API='https://www.thesportsdb.com/api/v1/json/123/',rank=l=>C.LG.findIndex(x=>x.k===l);let n=0,over=false;fa.tm=fa.tm||{};
+ const ask=async u=>{if(over||Date.now()>end){over=true;return null;}n++;asked++;try{const r=await fetch(API+u,{headers:{'user-agent':'DKSWinB-helper/1.0 (personal football app)'},signal:AbortSignal.timeout(20000)});if(r.status===429){over=true;return null;}const j=r.ok?await r.json():null;await nap(2200);return j;}catch(e){await nap(2200);return null;}};
+ const same=(x,p)=>x&&p.b&&x.dateBorn&&Math.abs(Date.parse(x.dateBorn)-Date.parse(p.b))<1.5*DAY,need=L=>L.filter(p=>!p.hs&&!fa.s[p.i]&&now-(fa.n['s'+p.i]||0)>30*DAY),T=Object.entries(sq.s).filter(([,[l]])=>l!=='eng.1').sort((a,b)=>rank(a[1][0])-rank(b[1][0])),take=(x,p)=>{const u=C.photoOf(x);if(u)fa.s[p.i]=[u,String(x.idPlayer)];else fa.n['s'+p.i]=now;};
+ const single=async(t,p)=>{const s=C.idxLook(IX,p.i,p.n,p.b).s,j=s?await ask('lookupplayer.php?id='+s):null;if(!j)return;const x=(j.players||[])[0];if(!same(x,p)){fa.n['s'+p.i]=now;return;}take(x,p);if(!fa.tm[t]&&/^\d+$/.test(x.idTeam||''))fa.tm[t]=[x.idTeam,0];};
+ const order=L=>need(L).sort((a,b)=>b.ap-a.ap);
+ for(const [t,[,,L]] of T){if(over)break;if(fa.tm[t]&&fa.tm[t][1]>now-20*DAY)continue;const Z=order(L).filter(p=>C.idxLook(IX,p.i,p.n,p.b).s);if(!fa.tm[t]&&Z.length)await single(t,Z[0]);if(fa.tm[t]&&!over){const j=await ask('lookup_all_players.php?id='+fa.tm[t][0]);if(j){fa.tm[t][1]=now;(j.player||j.players||[]).forEach(x=>{const p=L.find(p=>same(x,p)&&C.nameLike(p.n,x.strPlayer));if(p&&!fa.s[p.i])take(x,p);});}}}
+ for(const [t,[,,L]] of T){if(over)break;for(const p of order(L)){if(over)break;await single(t,p);}}
+ console.log('TheSportsDB: '+n+' questions'+(over?', then paused':''));}
 (async()=>{
+ if(process.argv[2]==='faces'){const sq=old('squads.json'),fa=old('faces.json');if(sq&&fa){await faces(sq,fa,C.idxOpen(fs.readFileSync(path.join(__dirname,'people.bin'))),+process.env.FACE_MINUTES||3);fa.t=now;put('faces.json',fa);count(sq,fa);}return;}
  // tables first: they teach the league numbers
  const o=old('now.json')||{},tabs=o.tabs||{};await each(own,5,async k=>{const j=await get('https://site.api.espn.com/apis/v2/sports/soccer/'+k+'/standings');if(!j)return;j._k=k;const T=C.parseTable(j);if(T.length)tabs[k]=T;});
  const days=Array.from({length:18},(_,i)=>i-3),M={},done=[];await each(days,4,async d=>{const j=await get(ES+'all/scoreboard?limit=500&dates='+ymd(now+d*DAY));if(!j)return;done.push(ymd(now+d*DAY));(j.events||[]).forEach(e=>{const m=C.parseEvent(e);if(m.t&&m.h.id)M[m.id]=m;});});
- if(done.length<12||Object.keys(tabs).length<own.length*.6)throw new Error('The feed did not answer well enough; the old files stay. Days '+done.length+', tables '+Object.keys(tabs).length);
+ if(done.length<12||Object.keys(tabs).length<(+process.env.MIN_TABLES||own.length*.6))throw new Error('The feed did not answer well enough; the old files stay. Days '+done.length+', tables '+Object.keys(tabs).length);
  put('now.json',{v:1,t:now,days:done,m:Object.values(M),tabs,lid:C.LID});
  if(FULL){const st=old('state.json')||{},due=(k,h)=>now-(st[k]||0)>h*36e5,teams=own.flatMap(l=>(tabs[l]||[]).flatMap(g=>g.E.map(r=>({id:r.id,l,n:r.n}))));
   const S=due('season',5)?null:old('season.json');if(!S){const p=(old('season.json')||{}).m||{},Q=own.flatMap(l=>[-10,-9,-8,-7,-6,-5,-4,-3,-2,-1,0,1].map(q=>[l,q]));const R={};own.forEach(l=>R[l]=new Map((p[l]||[]).map(m=>[m.id,m])));const seen=st.months||{};await each(Q,5,async([l,q])=>{const key=l+ym(q);if(q<-1&&seen[key]&&R[l].size)return;const j=await get(ES+l+'/scoreboard?dates='+ym(q));if(!j)return;(j.events||[]).forEach(e=>{const m=C.parseEvent(e,l);if(m.t&&m.h.id)R[l].set(m.id,m);});if(q<-1)seen[key]=1;});const m={};for(const l of own)m[l]=[...R[l].values()].filter(x=>x.t>now-330*DAY);st.months=seen;st.season=now;put('season.json',{v:1,t:now,m});}
@@ -23,10 +35,9 @@ const ymd=t=>new Date(t-5*36e5).toISOString().slice(0,10).replace(/-/g,''),ym=o=
   // links to photos, by exact player number
   const fa=old('faces.json')||{v:1,w:{},s:{},n:{}},IX=C.idxOpen(fs.readFileSync(path.join(__dirname,'people.bin'))),P=Object.values(sq.s).flatMap(([l,,L])=>L.map(p=>({...p,l})));const ask=P.filter(p=>!fa.w[p.i]&&now-(fa.n[p.i]||0)>30*DAY).map(p=>({p,q:C.idxLook(IX,p.i,p.n,p.b).q})).filter(x=>x.q);
   for(let i=0;i<ask.length;i+=250){const B=ask.slice(i,i+250),j=await get('https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent('SELECT ?p ?g WHERE{VALUES ?p{'+B.map(x=>'wd:Q'+x.q).join(' ')+'}?p wdt:P18 ?g}'),{accept:'application/sparql-results+json'});if(!j)break;const g={};j.results.bindings.forEach(b=>{const q=/\d+$/.exec(b.p.value)[0],f=/FilePath\/(.+)$/.exec(b.g.value);if(f&&!g[q])g[q]=decodeURIComponent(f[1]);});B.forEach(({p,q})=>{if(g[q])fa.w[p.i]=g[q];else fa.n[p.i]=now;});await nap(1500);}
-  // TheSportsDB allows 30 questions a minute: a part of the list on every run
-  const end=Date.now()+(+process.env.FACE_MINUTES||12)*6e4,key='https://www.thesportsdb.com/api/v1/json/123/lookupplayer.php?id=',rank=l=>C.LG.findIndex(x=>x.k===l),Z=P.filter(p=>p.l!=='eng.1'&&!p.hs&&!fa.s[p.i]&&now-(fa.n['s'+p.i]||0)>30*DAY).map(p=>({p,s:C.idxLook(IX,p.i,p.n,p.b).s})).filter(x=>x.s).sort((a,b)=>(a.p.ap>4?0:1)-(b.p.ap>4?0:1)||rank(a.p.l)-rank(b.p.l)||b.p.ap-a.p.ap);
-  for(const {p,s} of Z){if(Date.now()>end)break;const j=await get(key+s),x=j&&(j.players||[])[0];if(j){const u=x&&(!p.b||!x.dateBorn||Math.abs(Date.parse(x.dateBorn)-Date.parse(p.b))<1.5*DAY)?C.photoOf(x):'';if(u)fa.s[p.i]=[u,String(s)];else fa.n['s'+p.i]=now;}await nap(2200);}
-  const live=new Set(P.map(p=>p.i));for(const k of ['w','s'])for(const i in fa[k])if(!live.has(i))delete fa[k][i];fa.t=now;put('faces.json',fa);console.log('players',P.length,'| Wikimedia',Object.keys(fa.w).length,'| TheSportsDB',Object.keys(fa.s).length,'| still to ask',Z.length);fs.writeFileSync(path.join(OUT,'state.json'),JSON.stringify(st));}
+  await faces(sq,fa,IX,+process.env.FACE_MINUTES||8);
+  const live=new Set(P.map(p=>p.i));for(const k of ['w','s'])for(const i in fa[k])if(!live.has(i))delete fa[k][i];fa.t=now;put('faces.json',fa);count(sq,fa);fs.writeFileSync(path.join(OUT,'state.json'),JSON.stringify(st));}
+
  const f={};for(const n of ['now','season','squads','lineups','faces'])try{const s=fs.statSync(path.join(OUT,n+'.json'));f[n]=[(old(n+'.json')||{}).t||0,s.size];}catch(e){}
  fs.writeFileSync(path.join(OUT,'index.json'),JSON.stringify({v:1,t:now,f}));console.log('asked',asked,'pages, failed',failed);
 })().catch(e=>{console.error(String(e.message||e));process.exit(1);});

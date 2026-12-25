@@ -100,4 +100,6 @@ function idxLook(X,i,n,b){const u=X.u,d=(b||'').slice(0,10),dn=d?Math.round((Dat
 function idxTeam(X,L){for(const n of L){if(!n)continue;const a=idxRow(X,3+X.a*5+X.b*4,X.c,2,fnv(plain(n).replace(/\b(fc|cf|afc|sc|ac|club|the)\b/g,'').replace(/ +/g,' ').trim()));if(a>=0)return String(X.u[a+1]);}return'';}
 function parseTable(j){const o=[];const L=lidOf(j.uid);if(L&&j._k)LID[L]=j._k;(j.children||[]).forEach(c=>{const E=((c.standings||{}).entries||[]).map(e=>{const S={};(e.stats||[]).forEach(s=>S[s.name]=s.value);return{id:String(e.team.id),n:e.team.shortDisplayName||e.team.displayName,g:((e.team.logos||[])[0]||{}).href||'',p:S.gamesPlayed||0,w:S.wins||0,d:S.ties||0,l:S.losses||0,gf:S.pointsFor||0,ga:S.pointsAgainst||0,pt:S.points||0,rk:S.rank||0,note:(e.note||{}).description||'',col:(e.note||{}).color||''};});E.sort((a,b)=>a.rk-b.rk);if(E.length)o.push({n:c.name,E});});return o;}
 
-module.exports={LG,LID,parseEvent,parseSummary,parseRoster,parseTable,idxOpen,idxLook,photoOf};
+const nameLike=(a,b)=>{const w=x=>plain(x).split(/ +/).filter(q=>q.length>2),A=w(a),B=w(b);return A.some(q=>B.includes(q));};
+
+module.exports={LG,LID,parseEvent,parseSummary,parseRoster,parseTable,idxOpen,idxLook,photoOf,nameLike};
