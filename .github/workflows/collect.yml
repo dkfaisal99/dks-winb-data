@@ -1,0 +1,37 @@
+name: Collect
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      full: { description: 'Do the full collection', type: boolean, default: true }
+concurrency: { group: collect, cancel-in-progress: false }
+permissions: { contents: write }
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Files of the last run
+        run: |
+          mkdir -p out
+          if git fetch --depth 1 origin data 2>/dev/null; then git archive FETCH_HEAD | tar -x -C out; fi
+      - name: Collect
+        run: |
+          H=$(date -u +%H); M=$(date -u +%M)
+          if [ "${{ inputs.full }}" = "true" ] || [ ! -f out/squads.json ] || { [ $((10#$H % 3)) -eq 0 ] && [ $((10#$M)) -lt 20 ]; }; then node collect.js full; else node collect.js quick; fi
+      - name: Publish
+        run: |
+          cd out && git init -q -b data && git config user.name "dks-winb-helper" && git config user.email "helper@users.noreply.github.com"
+          git add -A && git commit -qm "Data $(date -u +'%F %H:%M')" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+  awake:
+    # GitHub stops schedules of quiet projects after 60 days; one small commit a month keeps this one going.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          if [ -z "$(git log -1 --since='30 days ago' --format=%h)" ]; then date -u +%F > .awake; git config user.name "dks-winb-helper"; git config user.email "helper@users.noreply.github.com"; git add .awake; git commit -qm "Still in use"; git push -q; fi
