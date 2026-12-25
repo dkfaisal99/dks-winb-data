@@ -70,6 +70,7 @@ function probable(past,outs){
  G.forEach((g,i)=>{tot+=W[i];g.L.forEach(p=>{const q=P[p.i]=P[p.i]||{i:p.i,n:p.n,j:p.j,po:p.po,w:0,s:0,sq:0,pos:{}};if(p.st){q.w+=W[i];q.s++;const l=line(p.po);q.pos[l]=(q.pos[l]||0)+W[i];}if(!i)q.last=1;q.sq++;if(p.r&&!i)q.red=1;});});
  const F={};G.forEach((g,i)=>{if(g.f)F[g.f]=(F[g.f]||0)+W[i];});const f=Object.keys(F).sort((a,b)=>F[b]-F[a])[0]||'',rows=f.split('-').map(Number).filter(n=>n>0),A=Object.values(P),out=[];
  A.forEach(p=>{p.ln=+Object.keys(p.pos).sort((a,b)=>p.pos[b]-p.pos[a])[0]||0;const o=(outs||[]).find(x=>x.k==='out'&&same(x.n,p.n));if(o){p.x=o.why;}else if(p.red)p.x='Sent off in the last match';if(p.x)out.push(p);});
+ if(G.length>2)A.forEach(p=>{if(!p.last)p.w*=.45;});                                         // left out of the last squad: a doubt, so others go first
  const need=[1,4,3,3];if(rows.reduce((a,b)=>a+b,0)===10){need[1]=rows[0];need[3]=rows[rows.length-1];need[2]=10-need[1]-need[3];}
  const ok=A.filter(p=>!p.x&&p.w>0).sort((a,b)=>b.w-a.w||b.s-a.s),X=[];need.forEach((n,l)=>ok.filter(p=>p.ln===l).slice(0,n).forEach(p=>X.push(p)));ok.forEach(p=>{if(X.length<11&&!X.includes(p)&&p.ln)X.push(p);});A.filter(p=>!p.x&&!p.w).sort((a,b)=>b.sq-a.sq).forEach(p=>{if(X.length<11&&!/^G/.test(p.po))X.push(p);});X.sort((a,b)=>a.ln-b.ln);
  return{f,L:X.map(p=>({i:p.i,n:p.n,j:p.j,po:p.po,st:true,sure:p.w/tot,s:p.s,of:G.length})),out,miss:G.length>2?A.filter(p=>!p.last&&p.s>=Math.ceil((G.length-1)*.6)&&!p.x).map(p=>({n:p.n,s:p.s,of:G.length})):[],of:G.length};
