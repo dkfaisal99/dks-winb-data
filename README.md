@@ -10,4 +10,11 @@ Small data files for a personal football app. A scheduled job collects match fac
 | `lineups.json` | The last five line-ups of every team | every few hours |
 | `faces.json` | Links to player photos, no pictures | grows on every full run |
 
+On the branch `teams`:
+
+| File | What | How often |
+|---|---|---|
+| `t/<team>.json` | The team's last 50 matches: numbers of its players and where on the pitch they acted | a few times a day; a finished match is read once |
+| `i.json` | Which teams are ready | with every run |
+
 Sources: ESPN's public feed, TheSportsDB, Wikidata. `people.bin` is made from the public-domain (CC0) [reep](https://github.com/withqwerty/reep) register. No photos or club crests are copied here. Not connected with any of these sources.
